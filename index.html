@@ -1,0 +1,1947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JEE Advanced CBT Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, Helvetica, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; }
+    .cbt-header { background: linear-gradient(180deg, #2d73b9 0%, #1c5796 100%); color: #fff; }
+    .cbt-subbar { background: #363636; color: #fff; }
+    .palette-btn {
+      width: 36px; height: 32px; font-size: 12px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; border: 1px solid #94a3b8; border-radius: 3px;
+      user-select: none; position: relative; transition: transform 0.08s ease;
+    }
+    .palette-btn:hover { transform: scale(1.06); }
+    .st-not-visited { background: #f8fafc; color: #1e293b; border-color: #94a3b8; }
+    .st-not-answered { background: #e11d48; color: #fff; border-color: #be123c; border-radius: 3px 3px 12px 12px; }
+    .st-answered { background: #16a34a; color: #fff; border-color: #15803d; border-radius: 12px 12px 3px 3px; }
+    .st-marked { background: #7e22ce; color: #fff; border-color: #6b21a8; border-radius: 9999px; }
+    .st-marked-answered { background: #7e22ce; color: #fff; border-color: #6b21a8; border-radius: 9999px; }
+    .st-marked-answered::after {
+      content: ""; width: 9px; height: 9px; background: #22c55e; border: 1px solid #fff;
+      border-radius: 9999px; position: absolute; right: 1px; bottom: 1px;
+    }
+    .active-q-ring { outline: 2px solid #0f172a; outline-offset: 2px; }
+    .crop-stage { position: relative; display: inline-block; user-select: none; touch-action: none; }
+    .crop-box {
+      position: absolute; border: 2px solid #2563eb; background: rgba(37, 99, 235, 0.14);
+      pointer-events: none;
+    }
+    .crop-box.passage-box { border-color: #d97706; background: rgba(217, 119, 6, 0.16); }
+    .crop-label {
+      position: absolute; top: -18px; left: 0; background: #2563eb; color: #fff;
+      font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 2px; white-space: nowrap;
+    }
+    .crop-box.passage-box .crop-label { background: #d97706; }
+    .numpad-key {
+      background: #e2e8f0; border: 1px solid #94a3b8; border-radius: 4px;
+      padding: 8px 0; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+    .numpad-key:hover { background: #cbd5e1; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; }
+      .print-break { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Crash Recovery Banner -->
+  <div id="recovery-banner" class="hidden no-print bg-amber-100 border-b border-amber-300 px-4 py-2 text-xs flex items-center justify-between gap-3">
+    <div>
+      <strong>Saved Session Found:</strong> Restore your previous slides, edits, and active exam progress from IndexedDB?
+    </div>
+    <div class="flex gap-2">
+      <button onclick="restoreFromIDB()" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 rounded font-semibold">Restore Session</button>
+      <button onclick="discardIDB()" class="bg-white border border-amber-400 text-amber-900 px-3 py-1 rounded font-semibold">Dismiss</button>
+    </div>
+  </div>
+
+  <!-- ================= VIEW 1: SETUP & UPLOAD ================= -->
+  <div id="view-setup" class="min-h-screen flex flex-col">
+    <header class="cbt-header px-6 py-4 shadow flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight">JEE Advanced CBT Studio</h1>
+        <p class="text-xs text-blue-100">PDF AI Slicer • Section-Aware Cutting • Custom Marking • IndexedDB Auto-Save</p>
+      </div>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button onclick="triggerImportPack()" class="bg-white/15 hover:bg-white/25 text-white border border-white/30 px-3 py-1.5 rounded text-xs font-semibold">
+          Import Test Pack (.json)
+        </button>
+        <input id="pack-import-input" type="file" accept=".json,application/json" class="hidden" onchange="importTestPack(event)" />
+        <button id="setup-go-editor-btn" onclick="openEditorView()" class="hidden bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-semibold">
+          Open Slide Editor →
+        </button>
+      </div>
+    </header>
+
+    <main class="max-w-5xl w-full mx-auto px-4 py-6 flex-1 space-y-5">
+      <div class="grid md:grid-cols-2 gap-5">
+        <!-- Question PDF Upload -->
+        <div class="bg-white border border-slate-300 rounded-lg p-5 shadow-sm">
+          <h2 class="font-bold text-slate-800 mb-1">1. Question Paper PDF</h2>
+          <p class="text-xs text-slate-500 mb-3">Renders pages at high resolution, detects Physics / Chemistry / Mathematics sections, stitches cross-page questions, and keeps strict PDF reading order.</p>
+          <input id="pdf-input" type="file" accept="application/pdf" class="block w-full text-xs border border-slate-300 rounded p-2 bg-slate-50" />
+          <div class="grid grid-cols-2 gap-3 mt-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Exam Title</label>
+              <input id="exam-title-input" type="text" value="JEE Advanced Practice Paper" class="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Duration (minutes)</label>
+              <input id="exam-duration-input" type="number" min="5" max="360" value="180" class="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3 mt-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Candidate Name (for PDF Report)</label>
+              <input id="candidate-name-input" type="text" value="Rasheed" class="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Default Marking Preset</label>
+              <select id="global-preset-select" onchange="applyGlobalPreset(this.value)" class="w-full border border-slate-300 rounded px-2 py-1.5 text-xs bg-white">
+                <option value="jee_adv_4">JEE Adv Standard (+4/-1, +4/-2 partial, +4/0)</option>
+                <option value="jee_adv_3">JEE Adv (+3/-1 SCQ, +4/-2 partial MCQ, +3/0 Num)</option>
+                <option value="jee_main">JEE Main (+4/-1 All, no partial)</option>
+                <option value="no_neg">No Negative (+4/0 All)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Optional Answer Key PDF / Image -->
+        <div class="bg-white border border-slate-300 rounded-lg p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <h2 class="font-bold text-slate-800 mb-1">2. Separate Answer Key PDF / Image (Optional)</h2>
+            <p class="text-xs text-slate-500 mb-3">Supports <strong>1↔A, 2↔B, 3↔C, 4↔D</strong> normalization, multi-correct (<code>A,C</code>), and numerical ranges (<code>2.45 to 2.55</code>).</p>
+            <input id="key-file-input" type="file" accept="application/pdf,image/*" class="block w-full text-xs border border-slate-300 rounded p-2 bg-slate-50" />
+            <div class="mt-3 p-2.5 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+              <div><strong>AI Section & Cutting Rules:</strong></div>
+              <ul class="list-disc pl-4 space-y-0.5">
+                <li>Tracks active subject/section headers across pages (Physics, Chemistry, Mathematics).</li>
+                <li>Adds clean vertical padding around diagrams, equations, and options so nothing clips.</li>
+                <li>Checks the bottom of each page and top of the next page to stitch split questions into one slide.</li>
+                <li>Links shared comprehension passages cleanly above their sub-questions.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button onclick="processUploadedPDF()" class="flex-1 bg-blue-700 hover:bg-blue-800 text-white px-4 py-2.5 rounded font-bold text-sm shadow">
+              Analyze PDF & Auto-Crop with AI
+            </button>
+            <button onclick="loadManualOnlyPDF()" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-2.5 rounded font-semibold text-xs">
+              Manual Crop Mode
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Progress Card -->
+      <div id="setup-progress" class="hidden bg-white border border-blue-200 rounded-lg p-4 shadow-sm">
+        <div class="flex justify-between text-xs font-semibold text-blue-900 mb-1.5">
+          <span id="setup-progress-text">Preparing PDF...</span>
+          <span id="setup-progress-pct">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-200 rounded overflow-hidden">
+          <div id="setup-progress-bar" class="h-full bg-blue-600 transition-all duration-200" style="width: 0%"></div>
+        </div>
+        <div id="setup-log" class="mt-2 text-[11px] text-slate-600 max-h-28 overflow-y-auto font-mono"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ================= VIEW 2: SLIDE & CROP EDITOR ================= -->
+  <div id="view-editor" class="hidden min-h-screen flex flex-col">
+    <header class="bg-slate-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-30 shadow">
+      <div class="flex items-center gap-3">
+        <button onclick="showView('view-setup')" class="bg-slate-700 hover:bg-slate-600 px-2.5 py-1 rounded text-xs font-semibold">← Setup</button>
+        <div>
+          <div class="font-bold text-sm leading-tight" id="editor-exam-title">JEE Advanced Practice Paper</div>
+          <div class="text-[11px] text-slate-300" id="editor-slide-count">0 slides</div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="openMarkingModal()" class="bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1.5 rounded text-xs font-semibold">Marking Scheme</button>
+        <button onclick="openBulkKeyModal()" class="bg-amber-600 hover:bg-amber-700 px-2.5 py-1.5 rounded text-xs font-semibold">Bulk Answer Key</button>
+        <button onclick="exportTestPack()" class="bg-slate-700 hover:bg-slate-600 px-2.5 py-1.5 rounded text-xs font-semibold">Export Pack (.json)</button>
+        <button id="editor-start-btn" onclick="startOrResumeExam()" class="bg-emerald-600 hover:bg-emerald-700 px-4 py-1.5 rounded text-xs font-bold shadow">
+          Start CBT Exam →
+        </button>
+      </div>
+    </header>
+
+    <div class="flex-1 grid lg:grid-cols-12 gap-0 min-h-0">
+      <!-- Left: Slide List -->
+      <aside class="lg:col-span-3 bg-white border-r border-slate-300 flex flex-col max-h-[calc(100vh-56px)]">
+        <div class="p-2.5 border-b border-slate-200 bg-slate-50 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-700">Slides (PDF Order)</span>
+            <button onclick="addManualSlide()" class="bg-blue-600 hover:bg-blue-700 text-white px-2 py-0.5 rounded text-[11px] font-semibold">+ Add Slide</button>
+          </div>
+          <div class="flex gap-1 flex-wrap">
+            <button onclick="bulkSetType('SCQ')" class="bg-slate-200 hover:bg-slate-300 text-[10px] font-semibold px-2 py-0.5 rounded">All→SCQ</button>
+            <button onclick="bulkSetType('MCQ')" class="bg-slate-200 hover:bg-slate-300 text-[10px] font-semibold px-2 py-0.5 rounded">All→MCQ</button>
+            <button onclick="bulkSetType('NUMERICAL')" class="bg-slate-200 hover:bg-slate-300 text-[10px] font-semibold px-2 py-0.5 rounded">All→NUM</button>
+            <button onclick="bulkSetSectionPrompt()" class="bg-slate-200 hover:bg-slate-300 text-[10px] font-semibold px-2 py-0.5 rounded">Set Section</button>
+          </div>
+        </div>
+        <div id="slide-list" class="flex-1 overflow-y-auto p-2 space-y-1.5"></div>
+      </aside>
+
+      <!-- Center: Selected Slide Preview & Controls -->
+      <section class="lg:col-span-4 bg-slate-100 border-r border-slate-300 p-3 overflow-y-auto max-h-[calc(100vh-56px)] space-y-3">
+        <div class="bg-white border border-slate-300 rounded-lg p-3 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-800">Selected Slide Properties</h3>
+            <div class="flex gap-1">
+              <button onclick="moveSlide(-1)" title="Move Up" class="px-2 py-0.5 bg-slate-200 rounded text-xs font-bold">↑</button>
+              <button onclick="moveSlide(1)" title="Move Down" class="px-2 py-0.5 bg-slate-200 rounded text-xs font-bold">↓</button>
+              <button onclick="deleteSelectedSlide()" title="Delete" class="px-2 py-0.5 bg-rose-100 text-rose-700 rounded text-xs font-bold">✕</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-500">Label / Q#</label>
+              <input id="ed-qnum" type="text" oninput="updateSelectedField('qNum', this.value)" class="w-full border border-slate-300 rounded px-2 py-1 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-500">Section</label>
+              <input id="ed-section" list="section-options" oninput="updateSelectedField('section', this.value)" class="w-full border border-slate-300 rounded px-2 py-1 text-xs" />
+              <datalist id="section-options">
+                <option value="Physics"></option>
+                <option value="Chemistry"></option>
+                <option value="Mathematics"></option>
+                <option value="General"></option>
+              </datalist>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-500">Type</label>
+              <select id="ed-type" onchange="updateSelectedField('type', this.value)" class="w-full border border-slate-300 rounded px-1.5 py-1 text-xs bg-white">
+                <option value="SCQ">SCQ (Single)</option>
+                <option value="MCQ">MCQ (Multi)</option>
+                <option value="NUMERICAL">NUMERICAL</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 items-end">
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-500">Answer Key (1↔A..4↔D or Range)</label>
+              <input id="ed-key" type="text" placeholder="e.g. C or 3 or A,C or 2.4 to 2.6" oninput="updateSelectedKey(this.value)" class="w-full border border-slate-300 rounded px-2 py-1 text-xs font-mono" />
+            </div>
+            <div class="text-[11px] bg-slate-50 border border-slate-200 rounded px-2 py-1.5">
+              Normalized: <strong id="ed-key-preview" class="text-blue-700 font-mono">—</strong>
+            </div>
+          </div>
+
+          <!-- Shared Passage Linking -->
+          <div class="pt-2 border-t border-slate-200 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <label class="text-[11px] font-bold text-amber-800">Shared Passage / Paragraph Link</label>
+              <div class="flex gap-1">
+                <button onclick="setCropTarget('passage')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 px-2 py-0.5 rounded text-[10px] font-semibold">Crop New Passage</button>
+                <button onclick="clearPassageLink()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-2 py-0.5 rounded text-[10px]">Unlink</button>
+              </div>
+            </div>
+            <select id="ed-passage-select" onchange="assignPassageToSlide(this.value)" class="w-full border border-slate-300 rounded px-2 py-1 text-xs bg-white">
+              <option value="">No shared passage linked</option>
+            </select>
+          </div>
+
+          <!-- Multi-segment stitching controls -->
+          <div class="pt-2 border-t border-slate-200 flex flex-wrap gap-1.5">
+            <button onclick="setCropTarget('replace')" class="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded text-[11px] font-semibold">Redraw Main Crop</button>
+            <button onclick="setCropTarget('append')" class="bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1 rounded text-[11px] font-semibold">+ Add Continuation Crop</button>
+            <button onclick="mergeWithPrevSlide()" class="bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-1 rounded text-[11px] font-semibold">Merge with Prev ↑</button>
+            <button onclick="splitLastSegment()" class="bg-slate-600 hover:bg-slate-700 text-white px-2.5 py-1 rounded text-[11px] font-semibold">Split Last Part</button>
+          </div>
+          <div id="crop-mode-banner" class="text-[11px] bg-blue-50 border border-blue-200 text-blue-800 px-2.5 py-1 rounded">
+            Active crop mode: <strong>Replace Main Crop</strong> — Drag on the PDF page to cut.
+          </div>
+        </div>
+
+        <!-- Preview image -->
+        <div class="bg-white border border-slate-300 rounded-lg p-3 shadow-sm">
+          <div class="flex justify-between items-center mb-2">
+            <span class="text-xs font-bold text-slate-700">Stitched Slide Preview</span>
+            <span id="ed-segments-badge" class="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-semibold">1 segment</span>
+          </div>
+          <div id="ed-passage-preview-wrap" class="hidden mb-2 p-1.5 border border-amber-300 bg-amber-50 rounded">
+            <div class="text-[10px] font-bold text-amber-800 mb-1">Linked Passage:</div>
+            <img id="ed-passage-preview" class="max-w-full h-auto rounded border border-amber-200" />
+          </div>
+          <div class="border border-slate-200 rounded bg-white p-1 overflow-auto max-h-80">
+            <img id="ed-slide-preview" class="max-w-full h-auto mx-auto" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: PDF Page Canvas Cropper -->
+      <section class="lg:col-span-5 bg-slate-200 p-3 flex flex-col max-h-[calc(100vh-56px)]">
+        <div class="bg-white border border-slate-300 rounded-t-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button onclick="changeEditorPage(-1)" class="px-2 py-1 bg-slate-200 hover:bg-slate-300 rounded text-xs font-bold">◀</button>
+            <span id="ed-page-label" class="text-xs font-bold text-slate-700">Page 1 / 1</span>
+            <button onclick="changeEditorPage(1)" class="px-2 py-1 bg-slate-200 hover:bg-slate-300 rounded text-xs font-bold">▶</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="scroll-pan-toggle" onclick="toggleScrollMode()" class="px-2.5 py-1 rounded text-xs font-semibold border border-slate-300 bg-blue-50 text-blue-800">
+              Mode: Drag to Crop
+            </button>
+          </div>
+        </div>
+        <div id="pdf-scroll-container" class="flex-1 overflow-auto bg-slate-300 border-x border-b border-slate-300 rounded-b-lg p-3 text-center">
+          <div id="crop-stage" class="crop-stage bg-white shadow">
+            <img id="ed-page-img" draggable="false" class="block max-w-full h-auto" />
+            <div id="crop-overlay-boxes"></div>
+            <div id="active-drag-box" class="hidden crop-box"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ================= VIEW 3: TCS iON / JEE ADVANCED CBT EXAM ================= -->
+  <div id="view-cbt" class="hidden min-h-screen flex flex-col bg-white">
+    <!-- Top Blue Header -->
+    <header class="cbt-header px-4 py-2 flex items-center justify-between gap-2">
+      <div class="font-bold text-sm tracking-wide truncate" id="cbt-exam-title">JEE Advanced Practice Paper</div>
+      <div class="flex items-center gap-2">
+        <button onclick="editSlidesMidExam()" class="bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1 rounded text-xs font-bold">✎ Edit Slides</button>
+        <button onclick="togglePauseExam()" class="bg-white/20 hover:bg-white/30 text-white border border-white/40 px-2.5 py-1 rounded text-xs font-bold">⏸ Pause</button>
+        <button onclick="openQuestionPaperModal()" class="bg-white/20 hover:bg-white/30 text-white border border-white/40 px-2.5 py-1 rounded text-xs font-semibold">Question Paper</button>
+      </div>
+    </header>
+
+    <!-- Sub Bar: Sections + Timer -->
+    <div class="cbt-subbar px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div id="cbt-section-tabs" class="flex flex-wrap items-center gap-1.5"></div>
+      <div class="flex items-center gap-3">
+        <span>Time Left: <strong id="cbt-timer" class="text-amber-300 text-sm font-mono">03:00:00</strong></span>
+      </div>
+    </div>
+
+    <!-- Main CBT Split -->
+    <div class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+      <!-- Left: Question Area -->
+      <main class="flex-1 flex flex-col min-w-0 border-r border-slate-300">
+        <!-- Question Metadata Strip -->
+        <div class="bg-slate-100 border-b border-slate-300 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-3">
+            <span class="font-bold text-slate-900 text-sm" id="cbt-q-header">Question No. 1</span>
+            <span id="cbt-q-type-badge" class="px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-semibold text-[11px]">SCQ</span>
+            <span id="cbt-q-section-badge" class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold text-[11px]">Physics</span>
+          </div>
+          <div class="flex items-center gap-3 text-[11px]">
+            <span id="cbt-marking-strip" class="font-semibold text-emerald-800">Marks: +4 | Negative: -1</span>
+            <span class="text-slate-600">Q Time: <strong id="cbt-q-timer" class="font-mono">00:00</strong></span>
+          </div>
+        </div>
+
+        <!-- Scrollable Question + Passage + Options -->
+        <div id="cbt-q-scroll" class="flex-1 overflow-y-auto p-4 space-y-4">
+          <div id="cbt-passage-box" class="hidden border border-amber-300 bg-amber-50 rounded-md p-2.5">
+            <div class="text-[11px] font-bold text-amber-900 mb-1.5">Shared Comprehension Passage / Paragraph</div>
+            <img id="cbt-passage-img" class="max-w-full h-auto border border-amber-200 bg-white rounded" />
+          </div>
+
+          <div class="border border-slate-200 rounded p-2 bg-white">
+            <img id="cbt-q-img" class="max-w-full h-auto mx-auto" />
+          </div>
+
+          <!-- Options / Numerical Input -->
+          <div id="cbt-response-panel" class="border border-slate-300 rounded-md p-3 bg-slate-50"></div>
+        </div>
+
+        <!-- Bottom Action Bar -->
+        <div class="bg-slate-100 border-t border-slate-300 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-2">
+            <button onclick="markForReviewAndNext()" class="bg-white hover:bg-slate-200 border border-slate-400 text-slate-800 px-3 py-1.5 rounded text-xs font-semibold">
+              Mark for Review & Next
+            </button>
+            <button onclick="clearCurrentResponse()" class="bg-white hover:bg-slate-200 border border-slate-400 text-slate-800 px-3 py-1.5 rounded text-xs font-semibold">
+              Clear Response
+            </button>
+            <button onclick="togglePauseExam()" class="bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-900 px-3 py-1.5 rounded text-xs font-semibold">
+              ⏸ Pause Time
+            </button>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="navigateRelative(-1)" class="bg-slate-200 hover:bg-slate-300 border border-slate-400 text-slate-800 px-3 py-1.5 rounded text-xs font-semibold">← Prev</button>
+            <button onclick="saveAndNext()" class="bg-blue-700 hover:bg-blue-800 text-white px-5 py-1.5 rounded text-xs font-bold shadow">
+              Save & Next
+            </button>
+          </div>
+        </div>
+      </main>
+
+      <!-- Right: Candidate & Palette -->
+      <aside class="lg:w-72 bg-blue-50/40 flex flex-col border-t lg:border-t-0 border-slate-300">
+        <div class="p-3 bg-white border-b border-slate-300 flex items-center gap-3">
+          <div class="w-11 h-11 rounded bg-blue-100 border border-blue-300 flex items-center justify-center font-bold text-blue-800 text-sm" id="cbt-avatar">R</div>
+          <div class="text-xs">
+            <div class="font-bold text-slate-800" id="cbt-candidate-name">Rasheed</div>
+            <div class="text-[11px] text-slate-500">JEE Advanced CBT Mode</div>
+          </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="p-2.5 bg-white border-b border-slate-300 grid grid-cols-2 gap-1.5 text-[10px] font-semibold text-slate-700">
+          <div class="flex items-center gap-1.5"><span id="leg-ans" class="palette-btn st-answered !w-6 !h-5 !text-[10px]">0</span> Answered</div>
+          <div class="flex items-center gap-1.5"><span id="leg-notans" class="palette-btn st-not-answered !w-6 !h-5 !text-[10px]">0</span> Not Answered</div>
+          <div class="flex items-center gap-1.5"><span id="leg-notvis" class="palette-btn st-not-visited !w-6 !h-5 !text-[10px]">0</span> Not Visited</div>
+          <div class="flex items-center gap-1.5"><span id="leg-mark" class="palette-btn st-marked !w-6 !h-5 !text-[10px]">0</span> Marked</div>
+          <div class="flex items-center gap-1.5 col-span-2"><span id="leg-markans" class="palette-btn st-marked-answered !w-6 !h-5 !text-[10px]">0</span> Answered & Marked for Review</div>
+        </div>
+
+        <div class="bg-blue-700 text-white px-3 py-1.5 text-xs font-bold" id="cbt-palette-title">Section: All</div>
+        <div id="cbt-palette-grid" class="flex-1 overflow-y-auto p-3 flex flex-wrap content-start gap-2"></div>
+
+        <div class="p-3 bg-white border-t border-slate-300">
+          <button onclick="confirmSubmitExam()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded font-bold text-sm shadow">
+            Submit Exam
+          </button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/95 text-white flex flex-col items-center justify-center p-6 text-center">
+      <div class="text-4xl mb-3">⏸</div>
+      <h2 class="text-2xl font-bold mb-1">Exam Paused</h2>
+      <p class="text-sm text-slate-300 mb-5">All question content is hidden. Your main timer and per-question timer are frozen.</p>
+      <button onclick="togglePauseExam()" class="bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-2.5 rounded-lg font-bold text-sm shadow">
+        Resume Exam
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= VIEW 4: POST-TEST REPORT ================= -->
+  <div id="view-report" class="hidden min-h-screen bg-slate-100">
+    <header class="no-print bg-slate-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-30 shadow">
+      <div>
+        <h1 class="font-bold text-base">Performance Report & Diagnostics</h1>
+        <p class="text-[11px] text-slate-300" id="report-subtitle"></p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="reattemptMistakes()" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded text-xs font-bold">
+          Re-Attempt Mistakes & Skipped
+        </button>
+        <button onclick="window.print()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs font-bold">
+          Download Status PDF
+        </button>
+        <button onclick="openEditorView()" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded text-xs font-semibold">
+          Back to Editor
+        </button>
+      </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto p-4 space-y-5">
+      <!-- Print Header -->
+      <div class="bg-white border border-slate-300 rounded-lg p-4 shadow-sm">
+        <div class="flex flex-wrap justify-between items-start gap-3">
+          <div>
+            <div class="text-xs font-bold text-blue-700 uppercase">Candidate: <span id="rep-candidate">Rasheed</span></div>
+            <h2 class="text-xl font-bold text-slate-900" id="rep-exam-title">JEE Advanced Practice Paper</h2>
+          </div>
+          <div class="text-right text-xs text-slate-600">
+            <div id="rep-date"></div>
+            <div id="rep-total-time" class="font-semibold"></div>
+          </div>
+        </div>
+        <div id="rep-kpi-grid" class="grid grid-cols-2 sm:grid-cols-6 gap-2.5 mt-4"></div>
+      </div>
+
+      <!-- Section Breakdown -->
+      <div class="bg-white border border-slate-300 rounded-lg p-4 shadow-sm">
+        <h3 class="font-bold text-sm text-slate-800 mb-3">Section-Wise Score & Time Breakdown</h3>
+        <div id="rep-section-grid" class="grid sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Mistake Tags + Time-Trap Diagnostics -->
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="bg-white border border-slate-300 rounded-lg p-4 shadow-sm">
+          <h3 class="font-bold text-sm text-slate-800 mb-2">Mistake-Reason Breakdown</h3>
+          <div id="rep-tag-chart" class="space-y-2 text-xs"></div>
+        </div>
+        <div class="bg-white border border-slate-300 rounded-lg p-4 shadow-sm">
+          <h3 class="font-bold text-sm text-slate-800 mb-2">Time-Trap Diagnostics (Post-Exam)</h3>
+          <p class="text-[11px] text-slate-500 mb-2">Highlights your slowest wrong/partial answers and longest skipped questions.</p>
+          <div id="rep-time-traps" class="space-y-1.5 text-xs"></div>
+        </div>
+      </div>
+
+      <!-- Question-by-Question Review -->
+      <div class="bg-white border border-slate-300 rounded-lg p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3 no-print">
+          <h3 class="font-bold text-sm text-slate-800">Slide-by-Slide Review & AI Explanations</h3>
+          <div class="flex flex-wrap gap-1.5 text-xs">
+            <button onclick="filterReport('ALL')" class="px-2.5 py-1 rounded bg-slate-800 text-white font-semibold">All</button>
+            <button onclick="filterReport('CORRECT')" class="px-2.5 py-1 rounded bg-emerald-100 text-emerald-800 font-semibold">Correct</button>
+            <button onclick="filterReport('PARTIAL')" class="px-2.5 py-1 rounded bg-blue-100 text-blue-800 font-semibold">Partial</button>
+            <button onclick="filterReport('INCORRECT')" class="px-2.5 py-1 rounded bg-rose-100 text-rose-800 font-semibold">Incorrect</button>
+            <button onclick="filterReport('UNATTEMPTED')" class="px-2.5 py-1 rounded bg-slate-200 text-slate-700 font-semibold">Unattempted</button>
+          </div>
+        </div>
+        <div id="rep-review-list" class="space-y-4"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ================= MODALS ================= -->
+  <!-- Bulk Answer Key Modal -->
+  <div id="modal-bulk-key" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col">
+      <div class="px-4 py-3 border-b flex justify-between items-center">
+        <h3 class="font-bold text-sm">Bulk Answer Key Importer</h3>
+        <button onclick="closeModal('modal-bulk-key')" class="text-slate-500 hover:text-slate-800 font-bold">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs">
+        <div class="bg-amber-50 border border-amber-200 rounded p-2.5 text-amber-900">
+          Supports <strong>1↔A, 2↔B, 3↔C, 4↔D</strong> automatically! Examples: <code>1: C</code>, <code>2: 3</code> (becomes <code>C</code>), <code>3: A,C</code> (auto-sets MCQ), <code>4: 2.45 to 2.55</code> (numerical range).
+        </div>
+        <textarea id="bulk-key-textarea" rows="8" placeholder="1: A&#10;2: 3&#10;3: B,D&#10;4: 2.45 to 2.55" class="w-full border border-slate-300 rounded p-2 font-mono text-xs"></textarea>
+        <div class="flex flex-wrap justify-between gap-2">
+          <button onclick="scanKeyFromCurrentKeyFile()" class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded font-semibold">
+            AI Scan Uploaded Answer Key PDF/Image
+          </button>
+          <div class="flex gap-2">
+            <button onclick="closeModal('modal-bulk-key')" class="px-3 py-1.5 rounded border border-slate-300">Cancel</button>
+            <button onclick="applyBulkKeyText()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded font-bold">Apply Keys</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Marking Scheme Modal -->
+  <div id="modal-marking" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col">
+      <div class="px-4 py-3 border-b flex justify-between items-center">
+        <h3 class="font-bold text-sm">Custom Marking Schemes & Presets</h3>
+        <button onclick="closeModal('modal-marking')" class="text-slate-500 hover:text-slate-800 font-bold">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs">
+        <div class="flex flex-wrap gap-2">
+          <button onclick="setPresetValues('jee_adv_4')" class="px-2.5 py-1 rounded bg-slate-200 hover:bg-slate-300 font-semibold">JEE Adv (+4/-1, +4/-2 partial, +4/0)</button>
+          <button onclick="setPresetValues('jee_adv_3')" class="px-2.5 py-1 rounded bg-slate-200 hover:bg-slate-300 font-semibold">JEE Adv (+3/-1, +4/-2 partial, +3/0)</button>
+          <button onclick="setPresetValues('jee_main')" class="px-2.5 py-1 rounded bg-slate-200 hover:bg-slate-300 font-semibold">JEE Main (+4/-1 All)</button>
+          <button onclick="setPresetValues('no_neg')" class="px-2.5 py-1 rounded bg-slate-200 hover:bg-slate-300 font-semibold">No Negative (+4/0)</button>
+        </div>
+        <div id="marking-fields" class="grid sm:grid-cols-3 gap-3"></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="closeModal('modal-marking')" class="px-3 py-1.5 rounded border border-slate-300">Cancel</button>
+          <button onclick="saveMarkingModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded font-bold">Save Scheme</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Question Paper Modal -->
+  <div id="modal-qpaper" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full max-h-[88vh] flex flex-col">
+      <div class="px-4 py-3 border-b flex justify-between items-center">
+        <h3 class="font-bold text-sm">Full Question Paper View</h3>
+        <button onclick="closeModal('modal-qpaper')" class="text-slate-500 hover:text-slate-800 font-bold">✕</button>
+      </div>
+      <div id="modal-qpaper-body" class="p-4 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const apiKey = ""; // Canvas built-in Gemini API integration
+    const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+    const DB_NAME = "jee_adv_cbt_studio_db";
+    const DB_STORE = "state";
+    const MISTAKE_TAGS = ["Concept Gap", "Silly Mistake", "Calculation Error", "Time Pressure", "Guessed"];
+
+    let appState = {
+      examTitle: "JEE Advanced Practice Paper",
+      candidateName: "Rasheed",
+      durationSec: 180 * 60,
+      remainingSec: 180 * 60,
+      pages: [], // { pageNum, dataUrl, width, height }
+      passages: [], // { id, label, pageNum, box, dataUrl }
+      slides: [], // { id, sourceSeq, qNum, section, type, keyRaw, keyNorm, segments: [{pageNum, box}], passageId, dataUrl }
+      responses: {}, // slideId -> string
+      statuses: {}, // slideId -> 'not-visited'|'not-answered'|'answered'|'marked'|'marked-answered'
+      times: {}, // slideId -> seconds
+      mistakeTags: {}, // slideId -> tag string
+      aiExplanations: {}, // slideId -> string
+      marking: {
+        SCQ: { pos: 4, neg: -1 },
+        MCQ: { pos: 4, neg: -2, partial: true },
+        NUMERICAL: { pos: 4, neg: 0, tol: 0.01 }
+      },
+      examActive: false,
+      examSubmitted: false,
+      paused: false,
+      currentSlideIdx: 0,
+      activeSection: "ALL",
+      reportFilter: "ALL",
+      selectedSlideIdx: 0,
+      editorPageIdx: 0,
+      cropTarget: "replace", // 'replace'|'append'|'passage'
+      scrollMode: false,
+      backupFullSlides: null
+    };
+
+    let timerHandle = null;
+    let keyFileObject = null;
+
+    document.getElementById("key-file-input").addEventListener("change", (e) => {
+      keyFileObject = e.target.files[0] || null;
+    });
+
+    // ================= INDEXEDDB PERSISTENCE =================
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function saveToIDB() {
+      try {
+        const db = await openDB();
+        const tx = db.transaction(DB_STORE, "readwrite");
+        tx.objectStore(DB_STORE).put({
+          ...appState,
+          savedAt: Date.now()
+        }, "session");
+      } catch (e) { console.warn("IDB save skipped:", e); }
+    }
+
+    async function loadFromIDB() {
+      try {
+        const db = await openDB();
+        return await new Promise((resolve) => {
+          const tx = db.transaction(DB_STORE, "readonly");
+          const req = tx.objectStore(DB_STORE).get("session");
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+      } catch { return null; }
+    }
+
+    async function clearIDB() {
+      try {
+        const db = await openDB();
+        const tx = db.transaction(DB_STORE, "readwrite");
+        tx.objectStore(DB_STORE).delete("session");
+      } catch {}
+    }
+
+    window.addEventListener("DOMContentLoaded", async () => {
+      const saved = await loadFromIDB();
+      if (saved && saved.slides && saved.slides.length > 0) {
+        document.getElementById("recovery-banner").classList.remove("hidden");
+      }
+      initCropDragHandlers();
+    });
+
+    async function restoreFromIDB() {
+      const saved = await loadFromIDB();
+      if (!saved) return;
+      appState = { ...appState, ...saved };
+      document.getElementById("recovery-banner").classList.add("hidden");
+      document.getElementById("exam-title-input").value = appState.examTitle;
+      document.getElementById("candidate-name-input").value = appState.candidateName;
+      document.getElementById("setup-go-editor-btn").classList.remove("hidden");
+      if (appState.examActive && !appState.examSubmitted) {
+        openCBTView(true);
+      } else if (appState.examSubmitted) {
+        showReportView();
+      } else {
+        openEditorView();
+      }
+    }
+
+    function discardIDB() {
+      document.getElementById("recovery-banner").classList.add("hidden");
+      clearIDB();
+    }
+
+    // ================= ANSWER KEY NORMALIZATION =================
+    function numToLetter(tok) {
+      const map = { "1": "A", "2": "B", "3": "C", "4": "D" };
+      return map[tok] || tok.toUpperCase();
+    }
+
+    function normalizeAnswerKey(raw, type = "SCQ") {
+      if (raw === null || raw === undefined) return "";
+      let s = String(raw).trim();
+      if (!s) return "";
+
+      // Numerical range detection: e.g. "2.45 to 2.55" or "2.45-2.55" or "2.45..2.55"
+      const rangeMatch = s.match(/^(-?\d+(?:\.\d+)?)\s*(?:to|\.\.|–|—)\s*(-?\d+(?:\.\d+)?)$/i);
+      if (rangeMatch && type === "NUMERICAL") {
+        return `${rangeMatch[1]} to ${rangeMatch[2]}`;
+      }
+      if (type === "NUMERICAL") {
+        const cleaned = s.replace(/[^\d.\-to ]/gi, "").trim();
+        return cleaned;
+      }
+
+      // Option keys (SCQ / MCQ): convert 1..4 <-> A..D
+      let upper = s.toUpperCase().replace(/[()\[\]]/g, "");
+      if (/^[1-4A-D](\s*[,;\s&/]\s*[1-4A-D])*$/.test(upper) || /^[1-4A-D]+$/.test(upper)) {
+        const tokens = upper.includes(",") || upper.includes(";") || upper.includes(" ") || upper.includes("/") || upper.includes("&")
+          ? upper.split(/[,;\s&/]+/).filter(Boolean)
+          : upper.split("");
+        const mapped = [...new Set(tokens.map(numToLetter).filter(x => ["A", "B", "C", "D"].includes(x)))].sort();
+        return mapped.join(",");
+      }
+      return s;
+    }
+
+    function evaluateSlide(slide, userResp) {
+      const key = slide.keyNorm || normalizeAnswerKey(slide.keyRaw, slide.type);
+      const ans = (userResp || "").toString().trim();
+      if (!ans) return { status: "UNATTEMPTED", marks: 0 };
+      if (!key) return { status: "NO_KEY", marks: 0 };
+
+      if (slide.type === "NUMERICAL") {
+        const val = parseFloat(ans);
+        if (isNaN(val)) return { status: "INCORRECT", marks: Number(appState.marking.NUMERICAL.neg || 0) };
+        const rangeMatch = key.match(/^(-?\d+(?:\.\d+)?)\s*(?:to|\.\.)\s*(-?\d+(?:\.\d+)?)$/i);
+        if (rangeMatch) {
+          const lo = Math.min(parseFloat(rangeMatch[1]), parseFloat(rangeMatch[2]));
+          const hi = Math.max(parseFloat(rangeMatch[1]), parseFloat(rangeMatch[2]));
+          if (val >= lo && val <= hi) return { status: "CORRECT", marks: Number(appState.marking.NUMERICAL.pos) };
+          return { status: "INCORRECT", marks: Number(appState.marking.NUMERICAL.neg || 0) };
+        }
+        const target = parseFloat(key);
+        const tol = Number(appState.marking.NUMERICAL.tol ?? 0.01);
+        if (!isNaN(target) && Math.abs(val - target) <= tol) {
+          return { status: "CORRECT", marks: Number(appState.marking.NUMERICAL.pos) };
+        }
+        return { status: "INCORRECT", marks: Number(appState.marking.NUMERICAL.neg || 0) };
+      }
+
+      const keySet = normalizeAnswerKey(key, slide.type).split(",").filter(Boolean);
+      const ansSet = normalizeAnswerKey(ans, slide.type).split(",").filter(Boolean);
+
+      if (slide.type === "SCQ") {
+        if (ansSet.join(",") === keySet.join(",")) return { status: "CORRECT", marks: Number(appState.marking.SCQ.pos) };
+        return { status: "INCORRECT", marks: Number(appState.marking.SCQ.neg) };
+      }
+
+      // MCQ
+      const hasWrong = ansSet.some(x => !keySet.includes(x));
+      if (hasWrong) return { status: "INCORRECT", marks: Number(appState.marking.MCQ.neg) };
+      if (ansSet.length === keySet.length) return { status: "CORRECT", marks: Number(appState.marking.MCQ.pos) };
+      if (appState.marking.MCQ.partial) {
+        return { status: "PARTIAL", marks: ansSet.length };
+      }
+      return { status: "INCORRECT", marks: Number(appState.marking.MCQ.neg) };
+    }
+
+    // ================= MARKING PRESETS =================
+    function applyGlobalPreset(preset) {
+      if (preset === "jee_adv_4") appState.marking = { SCQ: { pos: 4, neg: -1 }, MCQ: { pos: 4, neg: -2, partial: true }, NUMERICAL: { pos: 4, neg: 0, tol: 0.01 } };
+      if (preset === "jee_adv_3") appState.marking = { SCQ: { pos: 3, neg: -1 }, MCQ: { pos: 4, neg: -2, partial: true }, NUMERICAL: { pos: 3, neg: 0, tol: 0.01 } };
+      if (preset === "jee_main") appState.marking = { SCQ: { pos: 4, neg: -1 }, MCQ: { pos: 4, neg: -1, partial: false }, NUMERICAL: { pos: 4, neg: -1, tol: 0.01 } };
+      if (preset === "no_neg") appState.marking = { SCQ: { pos: 4, neg: 0 }, MCQ: { pos: 4, neg: 0, partial: true }, NUMERICAL: { pos: 4, neg: 0, tol: 0.01 } };
+      saveToIDB();
+    }
+
+    function openMarkingModal() {
+      renderMarkingFields();
+      document.getElementById("modal-marking").classList.remove("hidden");
+    }
+
+    function setPresetValues(p) {
+      applyGlobalPreset(p);
+      renderMarkingFields();
+    }
+
+    function renderMarkingFields() {
+      const m = appState.marking;
+      document.getElementById("marking-fields").innerHTML = `
+        <div class="border rounded p-2.5 bg-slate-50 space-y-2">
+          <div class="font-bold">SCQ (Single Correct)</div>
+          <label class="block">Correct (+): <input id="mk-scq-pos" type="number" step="0.5" value="${m.SCQ.pos}" class="w-full border rounded px-2 py-1 mt-0.5" /></label>
+          <label class="block">Wrong (-): <input id="mk-scq-neg" type="number" step="0.5" value="${m.SCQ.neg}" class="w-full border rounded px-2 py-1 mt-0.5" /></label>
+        </div>
+        <div class="border rounded p-2.5 bg-slate-50 space-y-2">
+          <div class="font-bold">MCQ (Multiple Correct)</div>
+          <label class="block">All Correct (+): <input id="mk-mcq-pos" type="number" step="0.5" value="${m.MCQ.pos}" class="w-full border rounded px-2 py-1 mt-0.5" /></label>
+          <label class="block">Wrong (-): <input id="mk-mcq-neg" type="number" step="0.5" value="${m.MCQ.neg}" class="w-full border rounded px-2 py-1 mt-0.5" /></label>
+          <label class="flex items-center gap-1.5"><input id="mk-mcq-partial" type="checkbox" ${m.MCQ.partial ? "checked" : ""} /> Partial Marking (+1 per right)</label>
+        </div>
+        <div class="border rounded p-2.5 bg-slate-50 space-y-2">
+          <div class="font-bold">Numerical</div>
+          <label class="block">Correct (+): <input id="mk-num-pos" type="number" step="0.5" value="${m.NUMERICAL.pos}" class="w-full border rounded px-2 py-1 mt-0.5" /></label>
+          <label class="block">Wrong (-): <input id="mk-num-neg" type="number" step="0.5" value="${m.NUMERICAL.neg}" class="w-full border rounded px-2 py-1 mt-0.5" /></label>
+          <label class="block">Tolerance (±): <input id="mk-num-tol" type="number" step="0.01" value="${m.NUMERICAL.tol}" class="w-full border rounded px-2 py-1 mt-0.5" /></label>
+        </div>
+      `;
+    }
+
+    function saveMarkingModal() {
+      appState.marking = {
+        SCQ: { pos: parseFloat(document.getElementById("mk-scq-pos").value) || 0, neg: parseFloat(document.getElementById("mk-scq-neg").value) || 0 },
+        MCQ: { pos: parseFloat(document.getElementById("mk-mcq-pos").value) || 0, neg: parseFloat(document.getElementById("mk-mcq-neg").value) || 0, partial: document.getElementById("mk-mcq-partial").checked },
+        NUMERICAL: { pos: parseFloat(document.getElementById("mk-num-pos").value) || 0, neg: parseFloat(document.getElementById("mk-num-neg").value) || 0, tol: parseFloat(document.getElementById("mk-num-tol").value) || 0.01 }
+      };
+      closeModal("modal-marking");
+      saveToIDB();
+    }
+
+    // ================= PDF RENDERING & AI EXTRACTION =================
+    function logSetup(msg, pct = null) {
+      document.getElementById("setup-progress").classList.remove("hidden");
+      document.getElementById("setup-progress-text").textContent = msg;
+      if (pct !== null) {
+        document.getElementById("setup-progress-pct").textContent = `${Math.round(pct)}%`;
+        document.getElementById("setup-progress-bar").style.width = `${Math.round(pct)}%`;
+      }
+      const log = document.getElementById("setup-log");
+      log.innerHTML += `<div>${msg}</div>`;
+      log.scrollTop = log.scrollHeight;
+    }
+
+    async function renderPdfToPages(file, scale = 2.0) {
+      const buf = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+      const pages = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const ctx = canvas.getContext("2d");
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        pages.push({ pageNum: i, dataUrl: canvas.toDataURL("image/jpeg", 0.9), width: canvas.width, height: canvas.height });
+      }
+      return pages;
+    }
+
+    async function callGeminiJSON(parts, schema) {
+      const body = {
+        contents: [{ parts }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: schema,
+          maxOutputTokens: 16384
+        }
+      };
+      const res = await fetch(GEMINI_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) throw new Error(`Gemini API HTTP ${res.status}`);
+      const data = await res.json();
+      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      return JSON.parse(txt);
+    }
+
+    async function cropBoxToCanvas(dataUrl, box, pad = 12) {
+      const img = await loadImage(dataUrl);
+      // box: [ymin, xmin, ymax, xmax] normalized 0..1000
+      const y0 = Math.max(0, Math.floor((box[0] / 1000) * img.height) - pad);
+      const x0 = Math.max(0, Math.floor((box[1] / 1000) * img.width) - pad);
+      const y1 = Math.min(img.height, Math.ceil((box[2] / 1000) * img.height) + pad);
+      const x1 = Math.min(img.width, Math.ceil((box[3] / 1000) * img.width) + pad);
+      const w = Math.max(10, x1 - x0);
+      const h = Math.max(10, y1 - y0);
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      c.getContext("2d").drawImage(img, x0, y0, w, h, 0, 0, w, h);
+      return c;
+    }
+
+    async function stitchSegmentsToDataUrl(segments) {
+      if (!segments || segments.length === 0) return "";
+      const canvases = [];
+      let maxW = 0, totalH = 0;
+      for (const seg of segments) {
+        const pg = appState.pages.find(p => p.pageNum === seg.pageNum);
+        if (!pg) continue;
+        const c = await cropBoxToCanvas(pg.dataUrl, seg.box, 10);
+        canvases.push(c);
+        maxW = Math.max(maxW, c.width);
+        totalH += c.height + 10;
+      }
+      if (!canvases.length) return "";
+      const out = document.createElement("canvas");
+      out.width = maxW;
+      out.height = Math.max(10, totalH - 10);
+      const ctx = out.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, out.width, out.height);
+      let y = 0;
+      for (const c of canvases) {
+        ctx.drawImage(c, 0, y);
+        y += c.height + 10;
+      }
+      return out.toDataURL("image/png");
+    }
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+    }
+
+    async function loadManualOnlyPDF() {
+      const file = document.getElementById("pdf-input").files[0];
+      if (!file) return alert("Please select a Question Paper PDF first.");
+      document.getElementById("setup-log").innerHTML = "";
+      logSetup("Rendering PDF pages for manual cropping...", 25);
+      appState.examTitle = document.getElementById("exam-title-input").value.trim() || "JEE Advanced Practice Paper";
+      appState.candidateName = document.getElementById("candidate-name-input").value.trim() || "Rasheed";
+      appState.durationSec = Math.max(5, parseInt(document.getElementById("exam-duration-input").value) || 180) * 60;
+      appState.remainingSec = appState.durationSec;
+      appState.pages = await renderPdfToPages(file, 2.0);
+      appState.slides = [];
+      appState.passages = [];
+      appState.responses = {};
+      appState.statuses = {};
+      appState.times = {};
+      appState.mistakeTags = {};
+      appState.aiExplanations = {};
+      appState.examActive = false;
+      appState.examSubmitted = false;
+      logSetup(`Loaded ${appState.pages.length} pages. Ready for manual cropping.`, 100);
+      addManualSlide();
+      await saveToIDB();
+      openEditorView();
+    }
+
+    async function processUploadedPDF() {
+      const file = document.getElementById("pdf-input").files[0];
+      if (!file) return alert("Please select a Question Paper PDF first.");
+      document.getElementById("setup-log").innerHTML = "";
+      appState.examTitle = document.getElementById("exam-title-input").value.trim() || "JEE Advanced Practice Paper";
+      appState.candidateName = document.getElementById("candidate-name-input").value.trim() || "Rasheed";
+      appState.durationSec = Math.max(5, parseInt(document.getElementById("exam-duration-input").value) || 180) * 60;
+      appState.remainingSec = appState.durationSec;
+      appState.slides = [];
+      appState.passages = [];
+      appState.responses = {};
+      appState.statuses = {};
+      appState.times = {};
+      appState.mistakeTags = {};
+      appState.aiExplanations = {};
+      appState.examActive = false;
+      appState.examSubmitted = false;
+
+      logSetup("Rendering PDF pages at high resolution...", 10);
+      appState.pages = await renderPdfToPages(file, 2.0);
+
+      let currentSection = "Physics";
+      let currentTypeHint = "SCQ";
+      let seqCounter = 1;
+
+      const schema = {
+        type: "OBJECT",
+        properties: {
+          activeSection: { type: "STRING" },
+          activeTypeHint: { type: "STRING" },
+          passages: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                label: { type: "STRING" },
+                box_2d: { type: "ARRAY", items: { type: "NUMBER" } }
+              },
+              required: ["label", "box_2d"]
+            }
+          },
+          questions: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                qNum: { type: "STRING" },
+                section: { type: "STRING" },
+                type: { type: "STRING", enum: ["SCQ", "MCQ", "NUMERICAL"] },
+                continuesPrevious: { type: "BOOLEAN" },
+                passageLabel: { type: "STRING" },
+                box_2d: { type: "ARRAY", items: { type: "NUMBER" } }
+              },
+              required: ["qNum", "section", "type", "continuesPrevious", "box_2d"]
+            }
+          }
+        },
+        required: ["activeSection", "questions"]
+      };
+
+      for (let i = 0; i < appState.pages.length; i++) {
+        const pg = appState.pages[i];
+        logSetup(`AI scanning page ${pg.pageNum}/${appState.pages.length} (active section: ${currentSection})...`, 15 + (i / appState.pages.length) * 65);
+        const prompt = `You are a JEE Advanced exam paper slicer.
+Previous page ended with Section="${currentSection}", QuestionTypeHint="${currentTypeHint}".
+Detect every question and any shared comprehension passage on this page.
+Rules:
+1. Track section headers accurately (Physics, Chemistry, Mathematics, or custom section names). If no new header appears, keep "${currentSection}".
+2. Classify type accurately: "SCQ" (single choice A-D / 1-4), "MCQ" (one or more than one correct), or "NUMERICAL" (integer/decimal value with NO options). Matrix/List match questions WITH options (A-D)/(1-4) are SCQ or MCQ, never NUMERICAL.
+3. If the top of this page is a continuation of the last question from the previous page (no new question number), set continuesPrevious=true.
+4. Provide tight yet complete box_2d [ymin, xmin, ymax, xmax] normalized 0..1000, including diagrams, formulas, and all options without cutting off edges.
+5. Return questions in strict reading order: full-width top-to-bottom, or left column top-to-bottom then right column top-to-bottom.`;
+
+        try {
+          const b64 = pg.dataUrl.split(",")[1];
+          const res = await callGeminiJSON([
+            { text: prompt },
+            { inlineData: { mimeType: "image/jpeg", data: b64 } }
+          ], schema);
+
+          if (res.activeSection) currentSection = res.activeSection;
+          if (res.activeTypeHint) currentTypeHint = res.activeTypeHint;
+
+          // Store detected passages
+          const pagePassageMap = {};
+          if (Array.isArray(res.passages)) {
+            for (const ps of res.passages) {
+              const id = `psg_${pg.pageNum}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+              const canvas = await cropBoxToCanvas(pg.dataUrl, ps.box_2d, 12);
+              appState.passages.push({
+                id,
+                label: ps.label || `Passage (P${pg.pageNum})`,
+                pageNum: pg.pageNum,
+                box: ps.box_2d,
+                dataUrl: canvas.toDataURL("image/png")
+              });
+              pagePassageMap[(ps.label || "").toLowerCase()] = id;
+            }
+          }
+
+          // Sort questions deterministically by reading order (col 0 full, 1 left, 2 right)
+          const qs = (res.questions || []).slice().sort((a, b) => {
+            const widthA = a.box_2d[3] - a.box_2d[1];
+            const widthB = b.box_2d[3] - b.box_2d[1];
+            const colA = widthA > 650 ? 0 : (a.box_2d[1] < 480 ? 1 : 2);
+            const colB = widthB > 650 ? 0 : (b.box_2d[1] < 480 ? 1 : 2);
+            if (colA !== colB) return colA - colB;
+            return a.box_2d[0] - b.box_2d[0];
+          });
+
+          for (const q of qs) {
+            if (q.continuesPrevious && appState.slides.length > 0) {
+              const prev = appState.slides[appState.slides.length - 1];
+              prev.segments.push({ pageNum: pg.pageNum, box: q.box_2d });
+              prev.dataUrl = await stitchSegmentsToDataUrl(prev.segments);
+              continue;
+            }
+            const segs = [{ pageNum: pg.pageNum, box: q.box_2d }];
+            const dataUrl = await stitchSegmentsToDataUrl(segs);
+            const passageId = q.passageLabel ? (pagePassageMap[q.passageLabel.toLowerCase()] || "") : "";
+            appState.slides.push({
+              id: `q_${seqCounter}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              sourceSeq: seqCounter++,
+              qNum: q.qNum || String(seqCounter - 1),
+              section: q.section || currentSection,
+              type: ["SCQ", "MCQ", "NUMERICAL"].includes(q.type) ? q.type : currentTypeHint,
+              keyRaw: "",
+              keyNorm: "",
+              segments: segs,
+              passageId,
+              dataUrl
+            });
+          }
+        } catch (err) {
+          logSetup(`Warning on page ${pg.pageNum}: ${err.message}`);
+        }
+      }
+
+      if (keyFileObject) {
+        logSetup("Scanning uploaded Answer Key file...", 90);
+        await scanKeyFromCurrentKeyFile(true);
+      }
+
+      logSetup(`Done! Extracted ${appState.slides.length} slides and ${appState.passages.length} shared passages.`, 100);
+      await saveToIDB();
+      document.getElementById("setup-go-editor-btn").classList.remove("hidden");
+      openEditorView();
+    }
+
+    async function scanKeyFromCurrentKeyFile(silent = false) {
+      if (!keyFileObject) {
+        if (!silent) alert("Upload an Answer Key PDF or Image on the Setup screen first.");
+        return;
+      }
+      const schema = {
+        type: "OBJECT",
+        properties: {
+          keys: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                qNum: { type: "STRING" },
+                answer: { type: "STRING" }
+              },
+              required: ["qNum", "answer"]
+            }
+          }
+        },
+        required: ["keys"]
+      };
+      const files = keyFileObject.type === "application/pdf"
+        ? (await renderPdfToPages(keyFileObject, 1.8)).map(p => ({ mimeType: "image/jpeg", data: p.dataUrl.split(",")[1] }))
+        : [{ mimeType: keyFileObject.type || "image/png", data: (await fileToDataUrl(keyFileObject)).split(",")[1] }];
+
+      const parts = [
+        { text: "Extract every Question Number to Answer mapping from this answer key. Preserve multi-correct letters like A,C and numerical ranges like 2.45 to 2.55." },
+        ...files.map(f => ({ inlineData: f }))
+      ];
+      try {
+        const res = await callGeminiJSON(parts, schema);
+        const lines = (res.keys || []).map(k => `${k.qNum}: ${k.answer}`);
+        document.getElementById("bulk-key-textarea").value = lines.join("\n");
+        applyBulkKeyText(true);
+        if (!silent) alert(`Imported ${lines.length} answer keys!`);
+      } catch (e) {
+        if (!silent) alert("Key scan failed: " + e.message);
+      }
+    }
+
+    function fileToDataUrl(file) {
+      return new Promise((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(r.result);
+        r.onerror = rej;
+        r.readAsDataURL(file);
+      });
+    }
+
+    // ================= BULK KEY MODAL =================
+    function openBulkKeyModal() {
+      const existing = appState.slides.map(s => `${s.qNum}: ${s.keyRaw || s.keyNorm || ""}`).join("\n");
+      document.getElementById("bulk-key-textarea").value = existing;
+      document.getElementById("modal-bulk-key").classList.remove("hidden");
+    }
+
+    function applyBulkKeyText(silent = false) {
+      const text = document.getElementById("bulk-key-textarea").value;
+      const lines = text.split(/\r?\n|,+(?=\s*\d+\s*[:=])/).map(l => l.trim()).filter(Boolean);
+      let applied = 0;
+      for (const line of lines) {
+        const m = line.match(/^([^:=]+)[:=]\s*(.+)$/);
+        if (!m) continue;
+        const qLabel = m[1].trim().replace(/^Q\.?\s*/i, "");
+        const rawAns = m[2].trim();
+        const slide = appState.slides.find(s => s.qNum.replace(/^Q\.?\s*/i, "") === qLabel);
+        if (!slide) continue;
+        slide.keyRaw = rawAns;
+        const norm = normalizeAnswerKey(rawAns, slide.type);
+        if (norm.includes(",") && slide.type === "SCQ") slide.type = "MCQ";
+        if (/to|\.\./i.test(norm)) slide.type = "NUMERICAL";
+        slide.keyNorm = normalizeAnswerKey(rawAns, slide.type);
+        applied++;
+      }
+      renderSlideList();
+      renderSelectedSlide();
+      saveToIDB();
+      if (!silent) {
+        closeModal("modal-bulk-key");
+        alert(`Applied ${applied} answer keys (with 1↔A, 2↔B, 3↔C, 4↔D normalization).`);
+      }
+    }
+
+    // ================= EXPORT / IMPORT TEST PACKS =================
+    function exportTestPack() {
+      const blob = new Blob([JSON.stringify({
+        version: 1,
+        examTitle: appState.examTitle,
+        candidateName: appState.candidateName,
+        durationSec: appState.durationSec,
+        marking: appState.marking,
+        passages: appState.passages,
+        slides: appState.slides
+      })], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${appState.examTitle.replace(/[^a-z0-9]+/gi, "_")}_pack.json`;
+      a.click();
+    }
+
+    function triggerImportPack() {
+      document.getElementById("pack-import-input").click();
+    }
+
+    async function importTestPack(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        appState.examTitle = data.examTitle || "Imported Test Pack";
+        appState.candidateName = data.candidateName || "Rasheed";
+        appState.durationSec = data.durationSec || 180 * 60;
+        appState.remainingSec = appState.durationSec;
+        appState.marking = data.marking || appState.marking;
+        appState.passages = data.passages || [];
+        appState.slides = data.slides || [];
+        appState.pages = [];
+        appState.responses = {};
+        appState.statuses = {};
+        appState.times = {};
+        appState.mistakeTags = {};
+        appState.aiExplanations = {};
+        appState.examActive = false;
+        appState.examSubmitted = false;
+        await saveToIDB();
+        openEditorView();
+      } catch (err) {
+        alert("Invalid test pack JSON: " + err.message);
+      }
+    }
+
+    // ================= VIEW SWITCHING & EDITOR =================
+    function showView(id) {
+      ["view-setup", "view-editor", "view-cbt", "view-report"].forEach(v => {
+        document.getElementById(v).classList.toggle("hidden", v !== id);
+      });
+    }
+
+    function openEditorView() {
+      showView("view-editor");
+      document.getElementById("editor-exam-title").textContent = appState.examTitle;
+      document.getElementById("editor-start-btn").textContent = appState.examActive && !appState.examSubmitted ? "Resume Exam →" : "Start CBT Exam →";
+      renderSlideList();
+      renderSelectedSlide();
+      renderEditorPage();
+    }
+
+    function renderSlideList() {
+      document.getElementById("editor-slide-count").textContent = `${appState.slides.length} slides`;
+      const el = document.getElementById("slide-list");
+      el.innerHTML = appState.slides.map((s, idx) => `
+        <div onclick="selectSlide(${idx})" class="p-2 rounded border cursor-pointer text-xs flex items-center justify-between gap-2 ${idx === appState.selectedSlideIdx ? "bg-blue-50 border-blue-500 ring-1 ring-blue-400" : "bg-white border-slate-200 hover:bg-slate-50"}">
+          <div class="min-w-0">
+            <div class="font-bold truncate">Q.${s.qNum} <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200 ml-1">${s.type}</span></div>
+            <div class="text-[10px] text-slate-500 truncate">${s.section} ${s.passageId ? "• Passage Linked" : ""} ${s.segments?.length > 1 ? `• ${s.segments.length} parts` : ""}</div>
+          </div>
+          <div class="text-[10px] font-mono font-bold ${s.keyNorm ? "text-emerald-700" : "text-slate-400"}">${s.keyNorm || "—"}</div>
+        </div>
+      `).join("");
+    }
+
+    function selectSlide(idx) {
+      appState.selectedSlideIdx = Math.max(0, Math.min(idx, appState.slides.length - 1));
+      const s = appState.slides[appState.selectedSlideIdx];
+      if (s && s.segments && s.segments[0] && appState.pages.length) {
+        appState.editorPageIdx = Math.max(0, appState.pages.findIndex(p => p.pageNum === s.segments[0].pageNum));
+      }
+      renderSlideList();
+      renderSelectedSlide();
+      renderEditorPage();
+    }
+
+    function renderSelectedSlide() {
+      const s = appState.slides[appState.selectedSlideIdx];
+      if (!s) return;
+      document.getElementById("ed-qnum").value = s.qNum || "";
+      document.getElementById("ed-section").value = s.section || "Physics";
+      document.getElementById("ed-type").value = s.type || "SCQ";
+      document.getElementById("ed-key").value = s.keyRaw || s.keyNorm || "";
+      document.getElementById("ed-key-preview").textContent = s.keyNorm || "—";
+      document.getElementById("ed-segments-badge").textContent = `${(s.segments || []).length} segment${(s.segments || []).length === 1 ? "" : "s"}`;
+      document.getElementById("ed-slide-preview").src = s.dataUrl || "";
+
+      const psgSel = document.getElementById("ed-passage-select");
+      psgSel.innerHTML = `<option value="">No shared passage linked</option>` +
+        appState.passages.map(p => `<option value="${p.id}" ${s.passageId === p.id ? "selected" : ""}>${p.label}</option>`).join("");
+
+      const linked = appState.passages.find(p => p.id === s.passageId);
+      document.getElementById("ed-passage-preview-wrap").classList.toggle("hidden", !linked);
+      if (linked) document.getElementById("ed-passage-preview").src = linked.dataUrl;
+    }
+
+    function updateSelectedField(field, val) {
+      const s = appState.slides[appState.selectedSlideIdx];
+      if (!s) return;
+      s[field] = val;
+      if (field === "type") s.keyNorm = normalizeAnswerKey(s.keyRaw, s.type);
+      renderSlideList();
+      document.getElementById("ed-key-preview").textContent = s.keyNorm || "—";
+      saveToIDB();
+    }
+
+    function updateSelectedKey(val) {
+      const s = appState.slides[appState.selectedSlideIdx];
+      if (!s) return;
+      s.keyRaw = val;
+      s.keyNorm = normalizeAnswerKey(val, s.type);
+      document.getElementById("ed-key-preview").textContent = s.keyNorm || "—";
+      renderSlideList();
+      saveToIDB();
+    }
+
+    function assignPassageToSlide(id) {
+      const s = appState.slides[appState.selectedSlideIdx];
+      if (!s) return;
+      s.passageId = id;
+      renderSelectedSlide();
+      renderSlideList();
+      saveToIDB();
+    }
+
+    function clearPassageLink() {
+      assignPassageToSlide("");
+    }
+
+    function bulkSetType(t) {
+      appState.slides.forEach(s => { s.type = t; s.keyNorm = normalizeAnswerKey(s.keyRaw, t); });
+      renderSlideList(); renderSelectedSlide(); saveToIDB();
+    }
+
+    function bulkSetSectionPrompt() {
+      const sec = prompt("Enter section name for all slides (e.g. Physics, Chemistry, Mathematics):", "Physics");
+      if (!sec) return;
+      appState.slides.forEach(s => s.section = sec.trim());
+      renderSlideList(); renderSelectedSlide(); saveToIDB();
+    }
+
+    function addManualSlide() {
+      const nextNum = appState.slides.length + 1;
+      appState.slides.push({
+        id: `q_m_${Date.now()}`,
+        sourceSeq: nextNum,
+        qNum: String(nextNum),
+        section: "Physics",
+        type: "SCQ",
+        keyRaw: "",
+        keyNorm: "",
+        segments: [],
+        passageId: "",
+        dataUrl: ""
+      });
+      appState.selectedSlideIdx = appState.slides.length - 1;
+      renderSlideList(); renderSelectedSlide(); saveToIDB();
+    }
+
+    function moveSlide(dir) {
+      const i = appState.selectedSlideIdx;
+      const j = i + dir;
+      if (j < 0 || j >= appState.slides.length) return;
+      [appState.slides[i], appState.slides[j]] = [appState.slides[j], appState.slides[i]];
+      appState.selectedSlideIdx = j;
+      renderSlideList(); renderSelectedSlide(); saveToIDB();
+    }
+
+    function deleteSelectedSlide() {
+      if (!appState.slides.length) return;
+      appState.slides.splice(appState.selectedSlideIdx, 1);
+      appState.selectedSlideIdx = Math.max(0, appState.selectedSlideIdx - 1);
+      renderSlideList(); renderSelectedSlide(); saveToIDB();
+    }
+
+    async function mergeWithPrevSlide() {
+      const i = appState.selectedSlideIdx;
+      if (i <= 0) return alert("Select slide 2 or later to merge with the previous slide.");
+      const prev = appState.slides[i - 1];
+      const curr = appState.slides[i];
+      prev.segments = [...(prev.segments || []), ...(curr.segments || [])];
+      prev.dataUrl = await stitchSegmentsToDataUrl(prev.segments);
+      appState.slides.splice(i, 1);
+      appState.selectedSlideIdx = i - 1;
+      renderSlideList(); renderSelectedSlide(); renderEditorPage(); saveToIDB();
+    }
+
+    async function splitLastSegment() {
+      const s = appState.slides[appState.selectedSlideIdx];
+      if (!s || !s.segments || s.segments.length < 2) return alert("This slide has only 1 segment.");
+      const popped = s.segments.pop();
+      s.dataUrl = await stitchSegmentsToDataUrl(s.segments);
+      const newUrl = await stitchSegmentsToDataUrl([popped]);
+      appState.slides.splice(appState.selectedSlideIdx + 1, 0, {
+        id: `q_sp_${Date.now()}`,
+        sourceSeq: s.sourceSeq + 0.1,
+        qNum: `${s.qNum}b`,
+        section: s.section,
+        type: s.type,
+        keyRaw: "",
+        keyNorm: "",
+        segments: [popped],
+        passageId: s.passageId,
+        dataUrl: newUrl
+      });
+      renderSlideList(); renderSelectedSlide(); renderEditorPage(); saveToIDB();
+    }
+
+    function setCropTarget(mode) {
+      appState.cropTarget = mode;
+      const labels = {
+        replace: "Replace Main Crop — Drag on the PDF page to cut.",
+        append: "Add Continuation Crop — Drag on the PDF page to stitch below current slide.",
+        passage: "Crop New Shared Passage — Drag on the PDF page to create & link a passage."
+      };
+      document.getElementById("crop-mode-banner").innerHTML = `Active crop mode: <strong>${labels[mode]}</strong>`;
+    }
+
+    function toggleScrollMode() {
+      appState.scrollMode = !appState.scrollMode;
+      const btn = document.getElementById("scroll-pan-toggle");
+      const stage = document.getElementById("crop-stage");
+      if (appState.scrollMode) {
+        btn.textContent = "Mode: Scroll / Pan Page";
+        stage.style.touchAction = "auto";
+      } else {
+        btn.textContent = "Mode: Drag to Crop";
+        stage.style.touchAction = "none";
+      }
+    }
+
+    function changeEditorPage(dir) {
+      if (!appState.pages.length) return;
+      appState.editorPageIdx = Math.max(0, Math.min(appState.pages.length - 1, appState.editorPageIdx + dir));
+      renderEditorPage();
+    }
+
+    function renderEditorPage() {
+      const pg = appState.pages[appState.editorPageIdx];
+      const img = document.getElementById("ed-page-img");
+      const overlays = document.getElementById("crop-overlay-boxes");
+      if (!pg) {
+        document.getElementById("ed-page-label").textContent = "No PDF loaded (Test Pack)";
+        img.src = "";
+        overlays.innerHTML = "";
+        return;
+      }
+      document.getElementById("ed-page-label").textContent = `Page ${pg.pageNum} / ${appState.pages.length}`;
+      img.src = pg.dataUrl;
+      const qBoxes = [];
+      appState.slides.forEach((s) => {
+        (s.segments || []).forEach((seg) => {
+          if (seg.pageNum === pg.pageNum) qBoxes.push({ label: `Q.${s.qNum}`, box: seg.box, isPassage: false });
+        });
+      });
+      appState.passages.forEach(p => {
+        if (p.pageNum === pg.pageNum) qBoxes.push({ label: p.label, box: p.box, isPassage: true });
+      });
+      overlays.innerHTML = qBoxes.map(b => `
+        <div class="crop-box ${b.isPassage ? "passage-box" : ""}" style="top:${b.box[0]/10}%; left:${b.box[1]/10}%; height:${(b.box[2]-b.box[0])/10}%; width:${(b.box[3]-b.box[1])/10}%;">
+          <span class="crop-label">${b.label}</span>
+        </div>
+      `).join("");
+    }
+
+    function initCropDragHandlers() {
+      const stage = document.getElementById("crop-stage");
+      const dragBox = document.getElementById("active-drag-box");
+      let dragging = false, sx = 0, sy = 0;
+
+      stage.addEventListener("pointerdown", (e) => {
+        if (appState.scrollMode || !appState.pages.length) return;
+        const rect = stage.getBoundingClientRect();
+        dragging = true;
+        sx = (e.clientX - rect.left) / rect.width;
+        sy = (e.clientY - rect.top) / rect.height;
+        dragBox.classList.remove("hidden");
+        stage.setPointerCapture(e.pointerId);
+      });
+
+      stage.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const rect = stage.getBoundingClientRect();
+        const ex = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const ey = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        dragBox.style.left = `${Math.min(sx, ex) * 100}%`;
+        dragBox.style.top = `${Math.min(sy, ey) * 100}%`;
+        dragBox.style.width = `${Math.abs(ex - sx) * 100}%`;
+        dragBox.style.height = `${Math.abs(ey - sy) * 100}%`;
+      });
+
+      stage.addEventListener("pointerup", async (e) => {
+        if (!dragging) return;
+        dragging = false;
+        dragBox.classList.add("hidden");
+        const rect = stage.getBoundingClientRect();
+        const ex = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const ey = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        const box = [
+          Math.round(Math.min(sy, ey) * 1000),
+          Math.round(Math.min(sx, ex) * 1000),
+          Math.round(Math.max(sy, ey) * 1000),
+          Math.round(Math.max(sx, ex) * 1000)
+        ];
+        if (box[2] - box[0] < 15 || box[3] - box[1] < 15) return;
+        const pg = appState.pages[appState.editorPageIdx];
+        const s = appState.slides[appState.selectedSlideIdx];
+        if (!pg || !s) return;
+
+        if (appState.cropTarget === "passage") {
+          const id = `psg_${pg.pageNum}_${Date.now()}`;
+          const c = await cropBoxToCanvas(pg.dataUrl, box, 12);
+          appState.passages.push({ id, label: `Passage ${appState.passages.length + 1} (P${pg.pageNum})`, pageNum: pg.pageNum, box, dataUrl: c.toDataURL("image/png") });
+          s.passageId = id;
+          setCropTarget("replace");
+        } else if (appState.cropTarget === "append") {
+          s.segments = [...(s.segments || []), { pageNum: pg.pageNum, box }];
+          s.dataUrl = await stitchSegmentsToDataUrl(s.segments);
+          setCropTarget("replace");
+        } else {
+          s.segments = [{ pageNum: pg.pageNum, box }];
+          s.dataUrl = await stitchSegmentsToDataUrl(s.segments);
+        }
+        renderSlideList(); renderSelectedSlide(); renderEditorPage(); saveToIDB();
+      });
+    }
+
+    // ================= CBT EXAM ENGINE =================
+    function startOrResumeExam() {
+      if (!appState.slides.length) return alert("Add at least one question slide first.");
+      if (!appState.examActive || appState.examSubmitted) {
+        appState.examActive = true;
+        appState.examSubmitted = false;
+        appState.paused = false;
+        appState.remainingSec = appState.durationSec;
+        appState.responses = {};
+        appState.statuses = {};
+        appState.times = {};
+        appState.currentSlideIdx = 0;
+        appState.activeSection = "ALL";
+      } else {
+        appState.paused = false;
+      }
+      openCBTView(false);
+    }
+
+    function openCBTView(resuming) {
+      showView("view-cbt");
+      document.getElementById("cbt-exam-title").textContent = appState.examTitle;
+      document.getElementById("cbt-candidate-name").textContent = appState.candidateName;
+      document.getElementById("cbt-avatar").textContent = (appState.candidateName || "R")[0].toUpperCase();
+      document.getElementById("pause-overlay").classList.toggle("hidden", !appState.paused);
+      renderCBTSectionTabs();
+      visitSlide(appState.currentSlideIdx);
+      startExamTimer();
+      saveToIDB();
+    }
+
+    function editSlidesMidExam() {
+      appState.paused = true;
+      stopExamTimer();
+      appState.selectedSlideIdx = appState.currentSlideIdx;
+      openEditorView();
+    }
+
+    function startExamTimer() {
+      stopExamTimer();
+      timerHandle = setInterval(() => {
+        if (appState.paused || !appState.examActive || appState.examSubmitted) return;
+        appState.remainingSec = Math.max(0, appState.remainingSec - 1);
+        const s = appState.slides[appState.currentSlideIdx];
+        if (s) appState.times[s.id] = (appState.times[s.id] || 0) + 1;
+        updateTimerUI();
+        if (appState.remainingSec % 5 === 0) saveToIDB();
+        if (appState.remainingSec <= 0) submitExamNow();
+      }, 1000);
+    }
+
+    function stopExamTimer() {
+      if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
+    }
+
+    function togglePauseExam() {
+      appState.paused = !appState.paused;
+      document.getElementById("pause-overlay").classList.toggle("hidden", !appState.paused);
+      saveToIDB();
+    }
+
+    function fmtTime(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    function updateTimerUI() {
+      document.getElementById("cbt-timer").textContent = fmtTime(appState.remainingSec);
+      const s = appState.slides[appState.currentSlideIdx];
+      document.getElementById("cbt-q-timer").textContent = fmtTime(s ? (appState.times[s.id] || 0) : 0);
+    }
+
+    function getUniqueSections() {
+      return [...new Set(appState.slides.map(s => s.section || "General"))];
+    }
+
+    function renderCBTSectionTabs() {
+      const secs = getUniqueSections();
+      const tabs = ["ALL", ...secs];
+      document.getElementById("cbt-section-tabs").innerHTML = tabs.map(sec => {
+        const list = sec === "ALL" ? appState.slides : appState.slides.filter(s => (s.section || "General") === sec);
+        const ansCount = list.filter(s => (appState.responses[s.id] || "").trim() !== "").length;
+        const active = appState.activeSection === sec;
+        return `<button onclick="switchSectionTab('${sec.replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded font-semibold ${active ? "bg-blue-600 text-white" : "bg-slate-600 text-slate-100 hover:bg-slate-500"}">
+          ${sec === "ALL" ? "All Sections" : sec} <span class="text-[10px] opacity-80">(${ansCount}/${list.length})</span>
+        </button>`;
+      }).join("");
+    }
+
+    function switchSectionTab(sec) {
+      appState.activeSection = sec;
+      const firstIdx = appState.slides.findIndex(s => sec === "ALL" || (s.section || "General") === sec);
+      if (firstIdx >= 0) visitSlide(firstIdx);
+      renderCBTSectionTabs();
+      renderCBTPalette();
+    }
+
+    function visitSlide(idx) {
+      appState.currentSlideIdx = idx;
+      const s = appState.slides[idx];
+      if (!s) return;
+      if (!appState.statuses[s.id] || appState.statuses[s.id] === "not-visited") {
+        appState.statuses[s.id] = "not-answered";
+      }
+      document.getElementById("cbt-q-header").textContent = `Question No. ${s.qNum}`;
+      document.getElementById("cbt-q-type-badge").textContent = s.type;
+      document.getElementById("cbt-q-section-badge").textContent = s.section || "General";
+
+      const m = appState.marking[s.type] || { pos: 4, neg: 0 };
+      document.getElementById("cbt-marking-strip").textContent = s.type === "MCQ" && m.partial
+        ? `Marks: +${m.pos} (partial) | Negative: ${m.neg}`
+        : `Marks: +${m.pos} | Negative: ${m.neg}`;
+
+      const linked = appState.passages.find(p => p.id === s.passageId);
+      document.getElementById("cbt-passage-box").classList.toggle("hidden", !linked);
+      if (linked) document.getElementById("cbt-passage-img").src = linked.dataUrl;
+
+      document.getElementById("cbt-q-img").src = s.dataUrl || "";
+      document.getElementById("cbt-q-scroll").scrollTop = 0;
+
+      renderResponsePanel(s);
+      renderCBTPalette();
+      renderCBTSectionTabs();
+      updateTimerUI();
+    }
+
+    function renderResponsePanel(s) {
+      const panel = document.getElementById("cbt-response-panel");
+      const val = appState.responses[s.id] || "";
+      if (s.type === "SCQ") {
+        const opts = [["A", "1"], ["B", "2"], ["C", "3"], ["D", "4"]];
+        panel.innerHTML = `<div class="text-xs font-bold mb-2 text-slate-700">Select ONE correct option:</div>
+          <div class="grid sm:grid-cols-2 gap-2">${opts.map(([L, N]) => `
+            <label class="flex items-center gap-2 p-2.5 bg-white border rounded cursor-pointer ${val === L ? "border-blue-600 bg-blue-50" : "border-slate-300"}">
+              <input type="radio" name="cbt-opt" value="${L}" ${val === L ? "checked" : ""} onchange="setLiveResp('${s.id}', '${L}')" />
+              <span class="font-bold text-sm">Option ${L} / (${N})</span>
+            </label>`).join("")}</div>`;
+      } else if (s.type === "MCQ") {
+        const sel = val ? val.split(",") : [];
+        const opts = [["A", "1"], ["B", "2"], ["C", "3"], ["D", "4"]];
+        panel.innerHTML = `<div class="text-xs font-bold mb-2 text-slate-700">Select ONE OR MORE correct options:</div>
+          <div class="grid sm:grid-cols-2 gap-2">${opts.map(([L, N]) => `
+            <label class="flex items-center gap-2 p-2.5 bg-white border rounded cursor-pointer ${sel.includes(L) ? "border-blue-600 bg-blue-50" : "border-slate-300"}">
+              <input type="checkbox" value="${L}" ${sel.includes(L) ? "checked" : ""} onchange="toggleMultiResp('${s.id}', '${L}')" />
+              <span class="font-bold text-sm">Option ${L} / (${N})</span>
+            </label>`).join("")}</div>`;
+      } else {
+        const keys = ["7","8","9","4","5","6","1","2","3","-","0",".","Backspace","Clear"];
+        panel.innerHTML = `<div class="text-xs font-bold mb-2 text-slate-700">Enter Numerical Value:</div>
+          <input id="cbt-num-input" type="text" value="${val}" oninput="setLiveResp('${s.id}', this.value)" class="w-48 border-2 border-blue-600 rounded px-3 py-1.5 font-mono text-base font-bold bg-white mb-3" />
+          <div class="grid grid-cols-3 gap-1.5 max-w-xs">${keys.map(k => `<button type="button" onclick="pressNumKey('${s.id}','${k}')" class="numpad-key ${k === "Clear" ? "col-span-2 bg-rose-100" : ""}">${k}</button>`).join("")}</div>`;
+      }
+    }
+
+    function setLiveResp(id, v) { appState.responses[id] = v; }
+    function toggleMultiResp(id, L) {
+      const cur = (appState.responses[id] || "").split(",").filter(Boolean);
+      const next = cur.includes(L) ? cur.filter(x => x !== L) : [...cur, L].sort();
+      appState.responses[id] = next.join(",");
+      renderResponsePanel(appState.slides[appState.currentSlideIdx]);
+    }
+    function pressNumKey(id, k) {
+      let cur = appState.responses[id] || "";
+      if (k === "Clear") cur = "";
+      else if (k === "Backspace") cur = cur.slice(0, -1);
+      else cur += k;
+      appState.responses[id] = cur;
+      document.getElementById("cbt-num-input").value = cur;
+    }
+
+    function saveAndNext() {
+      const s = appState.slides[appState.currentSlideIdx];
+      if (!s) return;
+      appState.statuses[s.id] = (appState.responses[s.id] || "").trim() ? "answered" : "not-answered";
+      navigateRelative(1);
+    }
+
+    function markForReviewAndNext() {
+      const s = appState.slides[appState.currentSlideIdx];
+      if (!s) return;
+      appState.statuses[s.id] = (appState.responses[s.id] || "").trim() ? "marked-answered" : "marked";
+      navigateRelative(1);
+    }
+
+    function clearCurrentResponse() {
+      const s = appState.slides[appState.currentSlideIdx];
+      if (!s) return;
+      appState.responses[s.id] = "";
+      appState.statuses[s.id] = "not-answered";
+      renderResponsePanel(s);
+      renderCBTPalette();
+      renderCBTSectionTabs();
+    }
+
+    function navigateRelative(dir) {
+      const next = appState.currentSlideIdx + dir;
+      if (next >= 0 && next < appState.slides.length) visitSlide(next);
+      else { renderCBTPalette(); renderCBTSectionTabs(); }
+    }
+
+    function renderCBTPalette() {
+      let ans = 0, notans = 0, notvis = 0, mark = 0, markans = 0;
+      appState.slides.forEach(s => {
+        const st = appState.statuses[s.id] || "not-visited";
+        if (st === "answered") ans++;
+        else if (st === "not-answered") notans++;
+        else if (st === "marked") mark++;
+        else if (st === "marked-answered") markans++;
+        else notvis++;
+      });
+      document.getElementById("leg-ans").textContent = ans;
+      document.getElementById("leg-notans").textContent = notans;
+      document.getElementById("leg-notvis").textContent = notvis;
+      document.getElementById("leg-mark").textContent = mark;
+      document.getElementById("leg-markans").textContent = markans;
+
+      document.getElementById("cbt-palette-title").textContent = `Section: ${appState.activeSection === "ALL" ? "All Sections" : appState.activeSection}`;
+      document.getElementById("cbt-palette-grid").innerHTML = appState.slides.map((s, idx) => {
+        if (appState.activeSection !== "ALL" && (s.section || "General") !== appState.activeSection) return "";
+        const st = appState.statuses[s.id] || "not-visited";
+        return `<button onclick="visitSlide(${idx})" class="palette-btn st-${st} ${idx === appState.currentSlideIdx ? "active-q-ring" : ""}">${s.qNum}</button>`;
+      }).join("");
+    }
+
+    function openQuestionPaperModal() {
+      document.getElementById("modal-qpaper-body").innerHTML = appState.slides.map((s, idx) => `
+        <div class="border rounded p-2.5 bg-slate-50">
+          <div class="flex justify-between text-xs font-bold mb-1">
+            <span>Q.${s.qNum} (${s.section} • ${s.type})</span>
+            <button onclick="closeModal('modal-qpaper'); visitSlide(${idx});" class="text-blue-700 underline">Jump</button>
+          </div>
+          <img src="${s.dataUrl}" class="max-w-full h-auto bg-white border rounded" />
+        </div>
+      `).join("");
+      document.getElementById("modal-qpaper").classList.remove("hidden");
+    }
+
+    function confirmSubmitExam() {
+      if (!confirm("Submit the exam and generate your Performance Report?")) return;
+      submitExamNow();
+    }
+
+    function submitExamNow() {
+      stopExamTimer();
+      appState.examActive = false;
+      appState.examSubmitted = true;
+      appState.paused = false;
+      saveToIDB();
+      showReportView();
+    }
+
+    // ================= REPORT, MISTAKE TAGS, TIME TRAPS & AI EXPLAIN =================
+    function showReportView() {
+      showView("view-report");
+      document.getElementById("rep-candidate").textContent = appState.candidateName;
+      document.getElementById("rep-exam-title").textContent = appState.examTitle;
+      document.getElementById("rep-date").textContent = new Date().toLocaleString();
+      const usedSec = Math.max(0, appState.durationSec - appState.remainingSec);
+      document.getElementById("rep-total-time").textContent = `Time Used: ${fmtTime(usedSec)} / ${fmtTime(appState.durationSec)}`;
+
+      let totalScore = 0, maxScore = 0, cor = 0, par = 0, inc = 0, unatt = 0;
+      const secStats = {};
+      const traps = [];
+
+      const rows = appState.slides.map((s) => {
+        const res = evaluateSlide(s, appState.responses[s.id]);
+        const qMax = Number((appState.marking[s.type] || { pos: 4 }).pos);
+        maxScore += qMax;
+        totalScore += res.marks;
+        if (res.status === "CORRECT") cor++;
+        else if (res.status === "PARTIAL") par++;
+        else if (res.status === "INCORRECT") inc++;
+        else if (res.status === "UNATTEMPTED") unatt++;
+
+        const sec = s.section || "General";
+        if (!secStats[sec]) secStats[sec] = { score: 0, max: 0, time: 0, att: 0, total: 0 };
+        secStats[sec].score += res.marks;
+        secStats[sec].max += qMax;
+        secStats[sec].time += (appState.times[s.id] || 0);
+        secStats[sec].total++;
+        if ((appState.responses[s.id] || "").trim()) secStats[sec].att++;
+
+        if (["INCORRECT", "PARTIAL", "UNATTEMPTED"].includes(res.status)) {
+          traps.push({ qNum: s.qNum, section: sec, status: res.status, time: appState.times[s.id] || 0 });
+        }
+        return { slide: s, res };
+      });
+
+      document.getElementById("report-subtitle").textContent = `Score: ${totalScore} / ${maxScore} • ${cor} Correct, ${par} Partial, ${inc} Incorrect, ${unatt} Unattempted`;
+
+      document.getElementById("rep-kpi-grid").innerHTML = [
+        ["Total Score", `${totalScore}/${maxScore}`, "text-blue-700"],
+        ["Correct", cor, "text-emerald-700"],
+        ["Partial", par, "text-indigo-700"],
+        ["Incorrect", inc, "text-rose-700"],
+        ["Unattempted", unatt, "text-slate-700"],
+        ["Accuracy", `${cor + inc + par ? Math.round((cor / (cor + inc + par)) * 100) : 0}%`, "text-amber-700"]
+      ].map(([lbl, val, cls]) => `<div class="bg-slate-50 border border-slate-200 rounded p-2.5 text-center"><div class="text-[10px] font-semibold text-slate-500">${lbl}</div><div class="text-lg font-bold ${cls}">${val}</div></div>`).join("");
+
+      document.getElementById("rep-section-grid").innerHTML = Object.entries(secStats).map(([sec, st]) => `
+        <div class="border border-slate-200 rounded p-3 bg-slate-50 text-xs space-y-1">
+          <div class="font-bold text-slate-800">${sec}</div>
+          <div>Score: <strong>${st.score} / ${st.max}</strong></div>
+          <div>Attempted: <strong>${st.att} / ${st.total}</strong></div>
+          <div>Time Spent: <strong>${fmtTime(st.time)}</strong></div>
+        </div>`).join("");
+
+      // Time-Trap Diagnostics (Post-Exam only, no in-exam pace alert)
+      traps.sort((a, b) => b.time - a.time);
+      document.getElementById("rep-time-traps").innerHTML = traps.slice(0, 5).filter(t => t.time > 0).map(t => `
+        <div class="flex justify-between items-center border border-rose-200 bg-rose-50 rounded px-2.5 py-1.5">
+          <span><strong>Q.${t.qNum}</strong> (${t.section}) — <span class="font-semibold">${t.status}</span></span>
+          <span class="font-mono font-bold text-rose-700">${fmtTime(t.time)}</span>
+        </div>`).join("") || `<div class="text-slate-500">No significant time traps recorded yet.</div>`;
+
+      renderMistakeTagChart();
+      renderReviewList(rows);
+    }
+
+    function renderMistakeTagChart() {
+      const counts = {};
+      MISTAKE_TAGS.forEach(t => counts[t] = 0);
+      Object.values(appState.mistakeTags).forEach(t => { if (counts[t] !== undefined) counts[t]++; });
+      const maxC = Math.max(1, ...Object.values(counts));
+      document.getElementById("rep-tag-chart").innerHTML = MISTAKE_TAGS.map(t => `
+        <div class="flex items-center gap-2">
+          <div class="w-28 font-semibold text-slate-700">${t}</div>
+          <div class="flex-1 bg-slate-200 h-3 rounded overflow-hidden">
+            <div class="bg-blue-600 h-full" style="width:${(counts[t] / maxC) * 100}%"></div>
+          </div>
+          <div class="w-6 text-right font-mono font-bold">${counts[t]}</div>
+        </div>`).join("");
+    }
+
+    function setMistakeTag(slideId, tag) {
+      appState.mistakeTags[slideId] = tag;
+      renderMistakeTagChart();
+      saveToIDB();
+    }
+
+    function filterReport(f) {
+      appState.reportFilter = f;
+      showReportView();
+    }
+
+    function renderReviewList(rows) {
+      const badgeCls = {
+        CORRECT: "bg-emerald-100 text-emerald-800 border-emerald-300",
+        PARTIAL: "bg-blue-100 text-blue-800 border-blue-300",
+        INCORRECT: "bg-rose-100 text-rose-800 border-rose-300",
+        UNATTEMPTED: "bg-slate-200 text-slate-700 border-slate-300",
+        NO_KEY: "bg-amber-100 text-amber-800 border-amber-300"
+      };
+      const filtered = appState.reportFilter === "ALL" ? rows : rows.filter(r => r.res.status === appState.reportFilter);
+      document.getElementById("rep-review-list").innerHTML = filtered.map(({ slide: s, res }) => {
+        const resp = appState.responses[s.id] || "—";
+        const key = s.keyNorm || "—";
+        const tag = appState.mistakeTags[s.id] || "";
+        const aiExp = appState.aiExplanations[s.id] || "";
+        return `
+          <div class="print-break border border-slate-300 rounded-lg p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm">Q.${s.qNum}</span>
+                <span class="px-2 py-0.5 rounded bg-slate-200 font-semibold">${s.section} • ${s.type}</span>
+                <span class="px-2 py-0.5 rounded border font-bold ${badgeCls[res.status]}">${res.status} (${res.marks >= 0 ? "+" : ""}${res.marks})</span>
+              </div>
+              <div class="flex items-center gap-3 text-[11px]">
+                <span>Your Ans: <strong class="font-mono">${resp}</strong></span>
+                <span>Key: <strong class="font-mono text-emerald-700">${key}</strong></span>
+                <span>Time: <strong class="font-mono">${fmtTime(appState.times[s.id] || 0)}</strong></span>
+              </div>
+            </div>
+            <img src="${s.dataUrl}" class="max-w-full h-auto border border-slate-200 rounded bg-white" />
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold text-slate-600">Mistake Tag:</span>
+                <select onchange="setMistakeTag('${s.id}', this.value)" class="border border-slate-300 rounded px-2 py-1 text-xs bg-white">
+                  <option value="">None</option>
+                  ${MISTAKE_TAGS.map(t => `<option value="${t}" ${tag === t ? "selected" : ""}>${t}</option>`).join("")}
+                </select>
+              </div>
+              <button onclick="explainWithAI('${s.id}')" class="no-print bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1 rounded text-xs font-semibold">
+                Explain with AI
+              </button>
+            </div>
+            <div id="ai-exp-${s.id}" class="${aiExp ? "" : "hidden"} bg-indigo-50 border border-indigo-200 rounded p-2.5 text-xs whitespace-pre-wrap text-slate-800">${aiExp}</div>
+          </div>`;
+      }).join("");
+    }
+
+    async function explainWithAI(slideId) {
+      const s = appState.slides.find(x => x.id === slideId);
+      if (!s || !s.dataUrl) return;
+      const box = document.getElementById(`ai-exp-${slideId}`);
+      box.classList.remove("hidden");
+      box.textContent = "Generating step-by-step solution with Gemini...";
+      try {
+        const b64 = s.dataUrl.split(",")[1];
+        const res = await fetch(GEMINI_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: `Solve this JEE Advanced ${s.section} question (${s.type}) step by step cleanly. Official answer key: ${s.keyNorm || "not provided"}.` },
+                { inlineData: { mimeType: "image/png", data: b64 } }
+              ]
+            }]
+          })
+        });
+        const data = await res.json();
+        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "No explanation returned.";
+        appState.aiExplanations[slideId] = txt;
+        box.textContent = txt;
+        saveToIDB();
+      } catch (e) {
+        box.textContent = "Failed to generate explanation: " + e.message;
+      }
+    }
+
+    function reattemptMistakes() {
+      const targets = appState.slides.filter(s => {
+        const st = evaluateSlide(s, appState.responses[s.id]).status;
+        return ["INCORRECT", "PARTIAL", "UNATTEMPTED"].includes(st);
+      });
+      if (!targets.length) return alert("No mistakes or skipped questions to re-attempt!");
+      appState.backupFullSlides = appState.slides;
+      appState.slides = targets;
+      appState.durationSec = Math.max(10, targets.length * 4) * 60;
+      appState.remainingSec = appState.durationSec;
+      appState.examActive = false;
+      appState.examSubmitted = false;
+      startOrResumeExam();
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+  </script>
+</body>
+</html>
